@@ -11,7 +11,7 @@ namespace FlowShop {
 
         // Fallback de segurança se o arquivo não existir
         if (!file.is_open()) {
-            std::cout << "[ERRO PARSER] Falha ao abrir " << caminho_arquivo << ". Gerando dados simulados.\n";
+            std::cerr << "[ERRO PARSER] Falha ao abrir " << caminho_arquivo << ". Gerando dados simulados.\n";
             inst.n_jobs = 50;
             inst.n_machines = 2;
             inst.proc_times.assign(50, std::vector<int>(2, 0));
@@ -74,7 +74,7 @@ namespace FlowShop {
 
             return inst;
         } catch (...) {
-            std::cout << "[ERRO PARSER] Exceção ao ler " << caminho_arquivo << ". Gerando simulados.\n";
+            std::cerr << "[ERRO PARSER] Exceção ao ler " << caminho_arquivo << ". Gerando simulados.\n";
             inst.n_jobs = 50;
             inst.n_machines = 2;
             inst.proc_times.assign(50, std::vector<int>(2, 50));

@@ -413,16 +413,16 @@ vector<map<int, double>> DMLSHADE::minePatterns()
 		solver.process(data, output_result);
 	}
 	
-    map<int, double> _pattern; //possivel padronização baseado na ordem de chegada e não de fitness
+     //possivel padronização baseado na ordem de chegada e não de fitness
     vector<map<int, double>> patterns; //mineração de dados = injeção de copias de um ponto
     auto centers = output_result.centers();
 	for(auto center:centers) {
+        map<int, double> _pattern;
 		for (size_t j = 0; j < problem_size; j++) {	
 			_pattern.insert(pair<int, double>(j, center[j]));
 		}
 		patterns.push_back(_pattern);
 	}
-    
     return patterns;
 }
 

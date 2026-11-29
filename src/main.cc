@@ -18,7 +18,10 @@
 #include <chrono>
 #include <random>
 #include <sstream>
+#include <cerrno>
 #include <unistd.h>
+#include <fcntl.h>     // open, O_WRONLY, O_APPEND
+#include <sys/file.h>  // flock
 
 double *OShift,*M,*y,*z,*x_bound;
 int ini_flag=0,n_flag,func_flag,*SS;
@@ -50,6 +53,8 @@ void cleanup_binary_func();
 // objectives run by "--i <instance>", in this order (also the column order of the results line)
 static const vector<string> ALL_OBJECTIVES = {"Makespan", "Tardiness", "LMAX", "Completion"};
 static const string RESULTS_DIR = "resultados";
+// single results file shared by all executions; must already exist with its header line
+static const string RESULTS_FILE = "results.csv";
 
 static bool is_objective(const string &name) {
   for (const string &objective : ALL_OBJECTIVES)
@@ -65,14 +70,60 @@ static string base_name(const string &file_name) {
   return (dot == string::npos || dot == 0) ? name : name.substr(0, dot);
 }
 
-// plain notation with a decimal comma: 14062.6 -> "14062,6", 14043 -> "14043"
+// splits an instance base name into the results columns nome_arquivo and seed:
+// the seed is the second "_" separated piece, and nome_arquivo is the name without it
+//   "Ta001_2"    -> nome "Ta001",    seed "2"
+//   "I_3_10_4_1" -> nome "I_10_4_1", seed "3"
+// returns false if the name does not follow this pattern (no "_" or a non-numeric seed)
+static bool split_instance_name(const string &base, string &name, string &seed) {
+  size_t first = base.find('_');
+  if (first == string::npos) return false;
+  size_t second = base.find('_', first + 1);
+  seed = base.substr(first + 1, second == string::npos ? string::npos : second - first - 1);
+  if (seed.empty() || seed.find_first_not_of("0123456789") != string::npos) return false;
+  name = base.substr(0, first) + (second == string::npos ? "" : base.substr(second));
+  return true;
+}
+
+// appends `text` to the end of an existing file, safe with many processes writing the same file:
+// the file is opened with O_APPEND (every write goes to the current end) and locked with flock(),
+// so only one process writes at a time. flock() without LOCK_NB WAITS while another process holds
+// the lock (microseconds: a line is ~100 bytes), so a line is never skipped because of the lock.
+// If the file system does not support flock, it warns and writes anyway (a single short append rarely mixes).
+// Returns false only on a real error (file removed, no permission, disk full); errno tells which.
+static bool append_line_locked(const string &path, const string &text) {
+  int fd = open(path.c_str(), O_WRONLY | O_APPEND);  // no O_CREAT: the file must already exist
+  if (fd < 0) return false;
+
+  bool locked = flock(fd, LOCK_EX) == 0;
+  if (!locked)
+    cerr << "Warning: could not lock '" << path << "' (" << strerror(errno) << "); writing without lock." << endl;
+
+  bool ok = true;
+  size_t written = 0;
+  while (written < text.size()) {
+    ssize_t n = write(fd, text.data() + written, text.size() - written);
+    if (n < 0) {
+      if (errno == EINTR) continue;  // interrupted by a signal before writing: try again
+      ok = false;
+      break;
+    }
+    written += n;
+  }
+
+  int saved_errno = errno;  // keeps the write error for the caller's message
+  if (locked) flock(fd, LOCK_UN);
+  if (close(fd) != 0 && ok) { ok = false; saved_errno = errno; }
+  errno = saved_errno;
+  return ok;
+}
+
+// fixed notation, decimal point, one decimal place: 14062.6 -> "14062.6", 1278 -> "1278.0"
+// (the mean of 5 integer values has at most one decimal place, so nothing is rounded away)
 static string format_value(double value) {
   std::ostringstream ss;
-  ss << std::setprecision(10) << value;
-  string text = ss.str();
-  for (char &c : text)
-    if (c == '.') c = ',';
-  return text;
+  ss << std::fixed << std::setprecision(1) << value;
+  return ss.str();
 }
 
 int main(int argc, char **argv) {
@@ -118,8 +169,8 @@ int main(int argc, char **argv) {
       break;
     }
     else if (strcmp(argv[i], "--i") == 0) {
-      // --i <instance>              -> runs the four objectives, writes resultados/<instance>.csv
-      // --i <objective> <instance>  -> runs one objective, writes resultados/<objective>/<instance>.csv
+      // --i <instance>              -> runs the four objectives, appends one line to resultados/results.csv
+      // --i <objective> <instance>  -> runs one objective, only prints the result (nothing is saved)
       if (i + 1 >= argc) {
         cerr << "Usage: " << argv[0] << " --i [Makespan|Tardiness|LMAX|Completion] <instance_file>" << endl;
         return 1;
@@ -147,7 +198,10 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // empty -> nothing is saved (one objective with --i <objective> <instance>, or CEC mode --f)
   string results_path;
+  // nome_arquivo and seed columns, taken from the instance file name
+  string results_name, results_seed;
   FlowShop::InstanceData instance;
   if (!instance_path.empty()) {
     try {
@@ -163,13 +217,22 @@ int main(int argc, char **argv) {
       return 1;
     }
 
-    string results_dir = objectives.size() == 1 ? RESULTS_DIR + "/" + objectives[0] : RESULTS_DIR;
-    results_path = results_dir + "/" + base_name(instance_name) + ".csv";
-    // checked before the runs, so a job does not spend its whole time limit and then fail to save
-    if (access(results_dir.c_str(), W_OK) != 0) {
-      cerr << "Error: folder '" << results_dir << "/' does not exist or is not writable." << endl;
-      delete g_flowshop_engine;
-      return 1;
+    // only the four-objective mode saves, as one line appended to resultados/results.csv.
+    // Both checks run before the runs, so a job does not spend its whole time limit and then fail to save.
+    if (objectives.size() == ALL_OBJECTIVES.size()) {
+      if (!split_instance_name(base_name(instance_name), results_name, results_seed)) {
+        cerr << "Error: instance name '" << instance_name
+             << "' does not follow <name>_<seed>... (e.g. Ta001_2.txt, I_3_10_4_1.txt)." << endl;
+        delete g_flowshop_engine;
+        return 1;
+      }
+      results_path = RESULTS_DIR + "/" + RESULTS_FILE;
+      // the file (with its header line) is created by the user; it is never created here
+      if (access(results_path.c_str(), W_OK) != 0) {
+        cerr << "Error: '" << results_path << "' does not exist or is not writable." << endl;
+        delete g_flowshop_engine;
+        return 1;
+      }
     }
   } else {
     // CEC mode (--f): one pass, nothing is saved
@@ -178,14 +241,16 @@ int main(int argc, char **argv) {
 
   if (function_start == function_end) {
     g_function_number = function_start;
-    string label = instance_path.empty() ? "F" + std::to_string(g_function_number) : base_name(instance_name);
-    // results line: instance;mean;best[;mean;best...] in the order of `objectives`
-    string results_line = base_name(instance_name);
+    /*string label = instance_path.empty() ? "F" + std::to_string(g_function_number) : base_name(instance_name);*/
+    // results line (same columns as the header of results.csv):
+    // nome_arquivo,n_jobs,n_machines,seed, then mean,best for each objective in the order of ALL_OBJECTIVES
+    string results_line = results_name + "," + std::to_string(instance.n_jobs) + ","
+                        + std::to_string(instance.n_machines) + "," + results_seed;
 
     for (const string &objective : objectives) {
       g_objective = objective;
       vector<Fitness> bsf_fitness_array(num_runs);
-      auto objective_start = std::chrono::steady_clock::now();
+      /*auto objective_start = std::chrono::steady_clock::now();*/
 
       for (int j = 0; j < num_runs; j++) {
         //searchAlgorithm *alg = new LSHADE();
@@ -200,26 +265,25 @@ int main(int argc, char **argv) {
       mean_bsf_fitness /= num_runs;
       Fitness best_bsf_fitness = bsf_fitness_array[0];
       for (int j = 1; j < num_runs; j++) best_bsf_fitness = min(best_bsf_fitness, bsf_fitness_array[j]);
-      double objective_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - objective_start).count();
+      /*double objective_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - objective_start).count();*/
 
-      results_line += ";" + format_value(mean_bsf_fitness) + ";" + format_value(best_bsf_fitness);
-      cout << label << (objective.empty() ? "" : " " + objective) << ": medio " << format_value(mean_bsf_fitness)
-           << " melhor " << format_value(best_bsf_fitness) << " (" << format_value(std::round(objective_time * 10) / 10)
-           << " s)" << endl;
+      results_line += "," + format_value(mean_bsf_fitness) + "," + format_value(best_bsf_fitness);
+      /*cout << label << (objective.empty() ? "" : " " + objective) << ": medio " << format_value(mean_bsf_fitness)
+           << " melhor " << format_value(best_bsf_fitness) << " (" << format_value(objective_time)
+           << " s)" << endl;*/
     }
 
-    // only flowshop mode (--i) saves; the file is overwritten, so a rerun replaces the old line
+    // only the four-objective mode saves: one line appended to results.csv (a rerun adds another line)
     if (!results_path.empty()) {
-      std::ofstream results_file(results_path);
-      results_file << results_line << "\n";
-      results_file.close();
-      if (!results_file) {
-        cerr << "Error: could not write '" << results_path << "'." << endl;
+      if (!append_line_locked(results_path, results_line + "\n")) {
+        cerr << "Error: could not write '" << results_path << "': " << strerror(errno) << endl;
+        // the line goes to stderr (nohup.out), so the result can be recovered without rerunning
+        cerr << "Linha nao gravada: " << results_line << endl;
         delete g_flowshop_engine;
         cleanup_binary_func();
         return 1;
       }
-      cout << results_path << " <- " << results_line << endl;
+      /*cout << results_path << " <- " << results_line << endl;*/
     }
   }
   delete g_flowshop_engine;
