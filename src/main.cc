@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <fcntl.h>     // open, O_WRONLY, O_APPEND
 #include <sys/file.h>  // flock
+#include <sys/stat.h>  // mkdir
 
 double *OShift,*M,*y,*z,*x_bound;
 int ini_flag=0,n_flag,func_flag,*SS;
@@ -132,7 +133,7 @@ int main(int argc, char **argv) {
   // objectives run in this execution: one (--i <objective> <instance>) or all four (--i <instance>)
   vector<string> objectives;
   //number of runs
-  int num_runs = 5;
+  int num_runs = 10;
     //dimension size. please select from 10, 30, 50, 100
   g_problem_size = 10;
   //available number of fitness evaluations
@@ -170,7 +171,7 @@ int main(int argc, char **argv) {
     }
     else if (strcmp(argv[i], "--i") == 0) {
       // --i <instance>              -> runs the four objectives, appends one line to resultados/results.csv
-      // --i <objective> <instance>  -> runs one objective, only prints the result (nothing is saved)
+      // --i <objective> <instance>  -> runs one objective, writes resultados/<objective>/<instance>.csv
       if (i + 1 >= argc) {
         cerr << "Usage: " << argv[0] << " --i [Makespan|Tardiness|LMAX|Completion] <instance_file>" << endl;
         return 1;
@@ -198,8 +199,10 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  // empty -> nothing is saved (one objective with --i <objective> <instance>, or CEC mode --f)
+  // empty -> nothing is saved (CEC mode --f)
   string results_path;
+  // true -> results_path is the per-objective file resultados/<objective>/<instance>.csv (overwritten)
+  bool single_objective_file = false;
   // nome_arquivo and seed columns, taken from the instance file name
   string results_name, results_seed;
   FlowShop::InstanceData instance;
@@ -208,7 +211,7 @@ int main(int argc, char **argv) {
       instance = FlowShop::FlowShopEngine::carregar_instancia_txt(instance_path);
       g_problem_size = instance.n_jobs;
       g_max_num_evaluations = (g_problem_size * 10000);// Numero de execuções
-      g_use_time_limit = true;// criterio de parada por tempo: n * m * f
+      g_use_time_limit = false;// criterio de parada por numero de avaliacoes (true -> tempo: n * m * f)
       g_max_time_ms = instance.n_jobs * instance.n_machines * TIME_FACTOR_MS;
       g_pop_size = (int)round(g_problem_size * 18);
       g_flowshop_engine = new FlowShop::FlowShopEngine(instance.n_jobs, instance.n_machines, instance.proc_times, instance.due_dates);
@@ -217,15 +220,28 @@ int main(int argc, char **argv) {
       return 1;
     }
 
-    // only the four-objective mode saves, as one line appended to resultados/results.csv.
     // Both checks run before the runs, so a job does not spend its whole time limit and then fail to save.
-    if (objectives.size() == ALL_OBJECTIVES.size()) {
-      if (!split_instance_name(base_name(instance_name), results_name, results_seed)) {
-        cerr << "Error: instance name '" << instance_name
-             << "' does not follow <name>_<seed>... (e.g. Ta001_2.txt, I_3_10_4_1.txt)." << endl;
+    if (!split_instance_name(base_name(instance_name), results_name, results_seed)) {
+      cerr << "Error: instance name '" << instance_name
+           << "' does not follow <name>_<seed>... (e.g. Ta001_2.txt, I_3_10_4_1.txt)." << endl;
+      delete g_flowshop_engine;
+      return 1;
+    }
+    if (objectives.size() == 1) {
+      // one objective (--i <objective> <instance>): its own file resultados/<objective>/<instance>.csv,
+      // overwritten on a rerun. The folder is created if it does not exist.
+      string results_dir = RESULTS_DIR + "/" + objectives[0];
+      mkdir(RESULTS_DIR.c_str(), 0755);
+      mkdir(results_dir.c_str(), 0755);
+      if (access(results_dir.c_str(), W_OK) != 0) {
+        cerr << "Error: folder '" << results_dir << "/' does not exist or is not writable." << endl;
         delete g_flowshop_engine;
         return 1;
       }
+      results_path = results_dir + "/" + base_name(instance_name) + ".csv";
+      single_objective_file = true;
+    } else {
+      // four objectives (--i <instance>): one line appended to resultados/results.csv
       results_path = RESULTS_DIR + "/" + RESULTS_FILE;
       // the file (with its header line) is created by the user; it is never created here
       if (access(results_path.c_str(), W_OK) != 0) {
@@ -241,16 +257,18 @@ int main(int argc, char **argv) {
 
   if (function_start == function_end) {
     g_function_number = function_start;
-    /*string label = instance_path.empty() ? "F" + std::to_string(g_function_number) : base_name(instance_name);*/
+    string label = instance_path.empty() ? "F" + std::to_string(g_function_number) : base_name(instance_name);
     // results line (same columns as the header of results.csv):
     // nome_arquivo,n_jobs,n_machines,seed, then mean,best for each objective in the order of ALL_OBJECTIVES
+    // the per-objective file (resultados/<objective>/<instance>.csv) has no seed column
     string results_line = results_name + "," + std::to_string(instance.n_jobs) + ","
-                        + std::to_string(instance.n_machines) + "," + results_seed;
+                        + std::to_string(instance.n_machines)
+                        + (single_objective_file ? "" : "," + results_seed);
 
     for (const string &objective : objectives) {
       g_objective = objective;
       vector<Fitness> bsf_fitness_array(num_runs);
-      /*auto objective_start = std::chrono::steady_clock::now();*/
+      auto objective_start = std::chrono::steady_clock::now();
 
       for (int j = 0; j < num_runs; j++) {
         //searchAlgorithm *alg = new LSHADE();
@@ -265,16 +283,29 @@ int main(int argc, char **argv) {
       mean_bsf_fitness /= num_runs;
       Fitness best_bsf_fitness = bsf_fitness_array[0];
       for (int j = 1; j < num_runs; j++) best_bsf_fitness = min(best_bsf_fitness, bsf_fitness_array[j]);
-      /*double objective_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - objective_start).count();*/
+      double objective_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - objective_start).count();
 
       results_line += "," + format_value(mean_bsf_fitness) + "," + format_value(best_bsf_fitness);
-      /*cout << label << (objective.empty() ? "" : " " + objective) << ": medio " << format_value(mean_bsf_fitness)
+      cout << label << (objective.empty() ? "" : " " + objective) << ": medio " << format_value(mean_bsf_fitness)
            << " melhor " << format_value(best_bsf_fitness) << " (" << format_value(objective_time)
-           << " s)" << endl;*/
+           << " s)" << endl;
     }
 
-    // only the four-objective mode saves: one line appended to results.csv (a rerun adds another line)
-    if (!results_path.empty()) {
+    // one objective: resultados/<objective>/<instance>.csv is overwritten (a rerun replaces the line)
+    if (single_objective_file) {
+      std::ofstream results_file(results_path);
+      results_file << results_line << "\n";
+      results_file.close();
+      if (!results_file) {
+        cerr << "Error: could not write '" << results_path << "'." << endl;
+        cerr << "Linha nao gravada: " << results_line << endl;
+        delete g_flowshop_engine;
+        cleanup_binary_func();
+        return 1;
+      }
+    }
+    // four objectives: one line appended to results.csv (a rerun adds another line)
+    else if (!results_path.empty()) {
       if (!append_line_locked(results_path, results_line + "\n")) {
         cerr << "Error: could not write '" << results_path << "': " << strerror(errno) << endl;
         // the line goes to stderr (nohup.out), so the result can be recovered without rerunning

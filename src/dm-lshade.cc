@@ -309,10 +309,8 @@ Fitness DMLSHADE::run()
         }
 
         // calculate the population size in the next generation
-        if (use_time_limit)
-            plan_pop_size = round(((min_pop_size - max_pop_size) * min(elapsedMs() / max_time_ms, 1.0)) + max_pop_size);
-        else
-            plan_pop_size = round((((min_pop_size - max_pop_size) / (double)max_num_evaluations) * nfes) + max_pop_size);
+        // linear reduction driven by the number of fitness evaluations (nfes), not by time
+        plan_pop_size = round((((min_pop_size - max_pop_size) / (double)max_num_evaluations) * nfes) + max_pop_size);
 
         if (pop_size > plan_pop_size)
         {
