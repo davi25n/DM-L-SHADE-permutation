@@ -48,6 +48,7 @@ double g_p_best_rate;
 FlowShop::FlowShopEngine *g_flowshop_engine = nullptr;
 // flowshop objective currently being optimized: Makespan, Tardiness, LMAX or Completion
 string g_objective;
+unsigned long long g_objective_calls = 0;
 
 void cleanup_binary_func();
 
@@ -171,7 +172,7 @@ int main(int argc, char **argv) {
     }
     else if (strcmp(argv[i], "--i") == 0) {
       // --i <instance>              -> runs the four objectives, appends one line to resultados/results.csv
-      // --i <objective> <instance>  -> runs one objective, writes resultados/<objective>/<instance>.csv
+      // --i <objective> <instance>  -> runs one objective, appends one line to resultados/results_<objective>.csv
       if (i + 1 >= argc) {
         cerr << "Usage: " << argv[0] << " --i [Makespan|Tardiness|LMAX|Completion] <instance_file>" << endl;
         return 1;
@@ -201,7 +202,7 @@ int main(int argc, char **argv) {
 
   // empty -> nothing is saved (CEC mode --f)
   string results_path;
-  // true -> results_path is the per-objective file resultados/<objective>/<instance>.csv (overwritten)
+  // true -> results_path is resultados/results_<objective>.csv (line without the seed column)
   bool single_objective_file = false;
   // nome_arquivo and seed columns, taken from the instance file name
   string results_name, results_seed;
@@ -211,7 +212,7 @@ int main(int argc, char **argv) {
       instance = FlowShop::FlowShopEngine::carregar_instancia_txt(instance_path);
       g_problem_size = instance.n_jobs;
       g_max_num_evaluations = (g_problem_size * 10000);// Numero de execuções
-      g_use_time_limit = false;// criterio de parada por numero de avaliacoes (true -> tempo: n * m * f)
+      g_use_time_limit = true;// criterio de parada por tempo: n * m * f (false -> numero de avaliacoes)
       g_max_time_ms = instance.n_jobs * instance.n_machines * TIME_FACTOR_MS;
       g_pop_size = (int)round(g_problem_size * 18);
       g_flowshop_engine = new FlowShop::FlowShopEngine(instance.n_jobs, instance.n_machines, instance.proc_times, instance.due_dates);
@@ -228,18 +229,28 @@ int main(int argc, char **argv) {
       return 1;
     }
     if (objectives.size() == 1) {
-      // one objective (--i <objective> <instance>): its own file resultados/<objective>/<instance>.csv,
-      // overwritten on a rerun. The folder is created if it does not exist.
-      string results_dir = RESULTS_DIR + "/" + objectives[0];
+      // one objective (--i <objective> <instance>): one line appended to resultados/results_<objective>.csv.
+      // If the file does not exist it is created with its header line; O_EXCL makes only one of
+      // several jobs started at the same time create it (the others get EEXIST and just append).
+      results_path = RESULTS_DIR + "/results_" + objectives[0] + ".csv";
+      single_objective_file = true;
       mkdir(RESULTS_DIR.c_str(), 0755);
-      mkdir(results_dir.c_str(), 0755);
-      if (access(results_dir.c_str(), W_OK) != 0) {
-        cerr << "Error: folder '" << results_dir << "/' does not exist or is not writable." << endl;
+      int fd = open(results_path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
+      if (fd >= 0) {
+        const string header = "arquivo,n_jobs,n_machines,media,melhor,chamadas\n";
+        bool ok = write(fd, header.data(), header.size()) == (ssize_t)header.size();
+        if (close(fd) != 0) ok = false;
+        if (!ok) {
+          cerr << "Error: could not write the header of '" << results_path << "': " << strerror(errno) << endl;
+          delete g_flowshop_engine;
+          return 1;
+        }
+      }
+      if (access(results_path.c_str(), W_OK) != 0) {
+        cerr << "Error: '" << results_path << "' is not writable." << endl;
         delete g_flowshop_engine;
         return 1;
       }
-      results_path = results_dir + "/" + base_name(instance_name) + ".csv";
-      single_objective_file = true;
     } else {
       // four objectives (--i <instance>): one line appended to resultados/results.csv
       results_path = RESULTS_DIR + "/" + RESULTS_FILE;
@@ -260,13 +271,14 @@ int main(int argc, char **argv) {
     string label = instance_path.empty() ? "F" + std::to_string(g_function_number) : base_name(instance_name);
     // results line (same columns as the header of results.csv):
     // nome_arquivo,n_jobs,n_machines,seed, then mean,best for each objective in the order of ALL_OBJECTIVES
-    // the per-objective file (resultados/<objective>/<instance>.csv) has no seed column
+    // the per-objective file (resultados/results_<objective>.csv) has no seed column
     string results_line = results_name + "," + std::to_string(instance.n_jobs) + ","
                         + std::to_string(instance.n_machines)
                         + (single_objective_file ? "" : "," + results_seed);
 
     for (const string &objective : objectives) {
       g_objective = objective;
+      g_objective_calls = 0;  // total calls of this objective over its num_runs runs
       vector<Fitness> bsf_fitness_array(num_runs);
       auto objective_start = std::chrono::steady_clock::now();
 
@@ -285,27 +297,20 @@ int main(int argc, char **argv) {
       for (int j = 1; j < num_runs; j++) best_bsf_fitness = min(best_bsf_fitness, bsf_fitness_array[j]);
       double objective_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - objective_start).count();
 
-      results_line += "," + format_value(mean_bsf_fitness) + "," + format_value(best_bsf_fitness);
+      // mean number of objective function calls per run
+      double mean_objective_calls = (double)g_objective_calls / num_runs;
+
+      results_line += "," + format_value(mean_bsf_fitness) + "," + format_value(best_bsf_fitness)
+                    + "," + format_value(mean_objective_calls);
       cout << label << (objective.empty() ? "" : " " + objective) << ": medio " << format_value(mean_bsf_fitness)
-           << " melhor " << format_value(best_bsf_fitness) << " (" << format_value(objective_time)
+           << " melhor " << format_value(best_bsf_fitness) << " chamadas " << format_value(mean_objective_calls)
+           << " (" << format_value(objective_time)
            << " s)" << endl;
     }
 
-    // one objective: resultados/<objective>/<instance>.csv is overwritten (a rerun replaces the line)
-    if (single_objective_file) {
-      std::ofstream results_file(results_path);
-      results_file << results_line << "\n";
-      results_file.close();
-      if (!results_file) {
-        cerr << "Error: could not write '" << results_path << "'." << endl;
-        cerr << "Linha nao gravada: " << results_line << endl;
-        delete g_flowshop_engine;
-        cleanup_binary_func();
-        return 1;
-      }
-    }
-    // four objectives: one line appended to results.csv (a rerun adds another line)
-    else if (!results_path.empty()) {
+    // one line appended to results.csv (four objectives) or results_<objective>.csv (one objective);
+    // a rerun adds another line
+    if (!results_path.empty()) {
       if (!append_line_locked(results_path, results_line + "\n")) {
         cerr << "Error: could not write '" << results_path << "': " << strerror(errno) << endl;
         // the line goes to stderr (nohup.out), so the result can be recovered without rerunning

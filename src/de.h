@@ -40,6 +40,8 @@ extern double g_p_best_rate;
 extern double g_arc_rate;
 extern FlowShop::FlowShopEngine *g_flowshop_engine;
 extern string g_objective;
+// number of calls of the flowshop objective function (reset by main for each objective)
+extern unsigned long long g_objective_calls;
 
 void cec14_test_func(double *, double *,int,int,int);
 
