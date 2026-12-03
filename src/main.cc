@@ -157,9 +157,15 @@ int main(int argc, char **argv) {
   // Parse command-line arguments for function number
   int function_start = 1;
   int function_end = 31;
+  // --partes: the results line goes to its own file resultados/partes/<instance>[_<objective>].csv
+  // (no header, no lock), for jobs on several cluster nodes sharing /home by NFS; merge them afterwards
+  bool separate_file = false;
 
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--f") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "--partes") == 0) {
+      separate_file = true;
+    }
+    else if (strcmp(argv[i], "--f") == 0 && i + 1 < argc) {
       int func_num = atoi(argv[i + 1]);
       if (func_num >= 1 && func_num <= 31) {
         function_start = func_num;
@@ -193,6 +199,7 @@ int main(int argc, char **argv) {
       instance_path = "src/instancias/" + instance_name;
       function_start = 1;
       function_end = 1;
+      break;
     }
   }
   if (instance_path.empty() && function_start != function_end) {
@@ -246,7 +253,21 @@ int main(int argc, char **argv) {
       delete g_flowshop_engine;
       return 1;
     }
-    if (objectives.size() == 1) {
+    if (separate_file) {
+      // --partes: resultados/partes/<instance>.csv (four objectives) or <instance>_<objective>.csv (one),
+      // one line without header, overwritten on a rerun. Same columns as results.csv / results_<objective>.csv
+      string parts_dir = RESULTS_DIR + "/partes";
+      mkdir(RESULTS_DIR.c_str(), 0755);
+      mkdir(parts_dir.c_str(), 0755);
+      if (access(parts_dir.c_str(), W_OK) != 0) {
+        cerr << "Error: folder '" << parts_dir << "/' does not exist or is not writable." << endl;
+        delete g_flowshop_engine;
+        return 1;
+      }
+      single_objective_file = (objectives.size() == 1);
+      results_path = parts_dir + "/" + base_name(instance_name)
+                   + (single_objective_file ? "_" + objectives[0] : "") + ".csv";
+    } else if (objectives.size() == 1) {
       // one objective (--i <objective> <instance>): one line appended to resultados/results_<objective>.csv.
       // If the file does not exist it is created with its header line; O_EXCL makes only one of
       // several jobs started at the same time create it (the others get EEXIST and just append).
@@ -314,6 +335,7 @@ int main(int argc, char **argv) {
         int number_of_patterns = std::round(clusters_rate * max_elite_size);
         searchAlgorithm *alg = new DMLSHADE(max_elite_size, number_of_patterns, mining_generation_step);
         bsf_fitness_array[j] = alg->run();
+        delete alg;  // frees the algorithm object of this run (its memory is freed at the end of run())
       }
 
       Fitness mean_bsf_fitness = 0;
@@ -334,9 +356,22 @@ int main(int argc, char **argv) {
            << " s)" << endl;
     }
 
+    // --partes: the line is the whole content of its own file (overwritten on a rerun)
+    if (separate_file && !results_path.empty()) {
+      std::ofstream results_file(results_path);
+      results_file << results_line << "\n";
+      results_file.close();
+      if (!results_file) {
+        cerr << "Error: could not write '" << results_path << "'." << endl;
+        cerr << "Linha nao gravada: " << results_line << endl;
+        delete g_flowshop_engine;
+        cleanup_binary_func();
+        return 1;
+      }
+    }
     // one line appended to results.csv (four objectives) or results_<objective>.csv (one objective);
     // a rerun adds another line
-    if (!results_path.empty()) {
+    else if (!results_path.empty()) {
       if (!append_line_locked(results_path, results_line + "\n")) {
         cerr << "Error: could not write '" << results_path << "': " << strerror(errno) << endl;
         // the line goes to stderr (nohup.out), so the result can be recovered without rerunning

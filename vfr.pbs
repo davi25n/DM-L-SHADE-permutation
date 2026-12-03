@@ -1,0 +1,38 @@
+#!/bin/bash
+# Roda as 240 instancias VFR (Makespan e Completion) como um job array do PBS Pro.
+# Cada tarefa executa uma linha de comandos_vfr.txt e grava resultados/partes/<instancia>.csv.
+#
+# Uso (na pasta do projeto, no no de entrada):
+#   make && mkdir -p logs && qsub vfr.pbs
+# Acompanhar:            qstat -t -u $USER
+# Quantas terminaram:    ls resultados/partes | wc -l
+# Ao final (240):        cat resultados/partes/*.csv >> resultados/results.csv
+# Refazer tarefas:       qsub -J 57-60 vfr.pbs  (o PBS Pro exige inicio < fim; so a 57: -J 57-58:2)
+
+#PBS -N vfr
+#PBS -q workq
+#PBS -J 1-240
+# ncpus=2: os nos tem hyper-threading (48 logicos = 24 fisicos); 2 logicos = 1 nucleo fisico por tarefa,
+# importante porque a parada e por tempo. mem=1gb: VFR800 usa ~430 MB (com a correcao do vazamento).
+#PBS -l select=1:ncpus=2:mem=1gb
+# VFR800x60 leva ~24 h (2 objetivos x 10 execucoes x 800 x 60 x 90 ms)
+#PBS -l walltime=30:00:00
+#PBS -j oe
+#PBS -o logs/
+# e-mail quando o array inteiro terminar (e) ou abortar (a); troque SEU_EMAIL pelo seu endereco
+#PBS -M davineves.c25@gmail.com
+#PBS -m ae
+
+cd "$PBS_O_WORKDIR" || exit 1
+
+comando=$(sed -n "${PBS_ARRAY_INDEX}p" comandos_vfr.txt)
+if [ -z "$comando" ]; then
+  echo "Erro: linha ${PBS_ARRAY_INDEX} de comandos_vfr.txt nao existe."
+  exit 1
+fi
+
+echo "$(date '+%F %T') $(hostname) tarefa ${PBS_ARRAY_INDEX}: $comando"
+eval "$comando"
+saida=$?
+echo "$(date '+%F %T') fim, saida=$saida"
+exit $saida

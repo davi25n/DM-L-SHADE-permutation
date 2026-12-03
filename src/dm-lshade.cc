@@ -334,7 +334,23 @@ Fitness DMLSHADE::run()
         }
     }
 
-    return bsf_fitness - optimum;
+    Fitness result = bsf_fitness - optimum;
+
+    // free all the memory allocated by this run (after the last use of `elite`, which points into pop);
+    // without this, every run of the same process kept its population, children and archive allocated
+    elite.clear();
+    for (Individual individual : pop) free(individual);
+    for (Individual individual : removed_individuals) free(individual);
+    for (Individual individual : children) free(individual);
+    for (Individual individual : archive) free(individual);
+    removed_individuals.clear();
+    free(bsf_solution);
+    free(pop_sf);
+    free(pop_cr);
+    free(sorted_array);
+    free(temp_fit);
+
+    return result;
 }
 
 void DMLSHADE::operateCurrentToPBest1BinWithArchive(const vector<Individual> &pop, Individual child, int &target, int &p_best_individual, variable &scaling_factor, variable &cross_rate, const vector<Individual> &archive, int &arc_ind_count) {
@@ -435,6 +451,8 @@ void DMLSHADE::reducePopulationWithSort(vector<Individual> &pop, vector<Fitness>
       if (fitness[j] > fitness[worst_ind]) worst_ind = j;
     }
 
+    // kept (not freed) because `elite` may still point to it; freed at the end of run()
+    removed_individuals.push_back(pop[worst_ind]);
     pop.erase(pop.begin() + worst_ind);
     fitness.erase(fitness.begin() + worst_ind);
     pop_size--;

@@ -47,6 +47,8 @@ void cec14_test_func(double *, double *,int,int,int);
 
 class searchAlgorithm {
 public:
+  // virtual: `delete alg` (alg is a searchAlgorithm*) must also run the derived class destructor
+  virtual ~searchAlgorithm() {}
   virtual Fitness run() = 0;
 protected:
   void evaluatePopulation(const vector<Individual> &pop, vector<Fitness> &fitness);
@@ -187,6 +189,9 @@ public:
   int mining_generation_step;
 
   vector<tuple<Individual, double>> elite;
+  // individuals taken out of pop by reducePopulationWithSort; `elite` may still point to them,
+  // so they are only freed at the end of run()
+  vector<Individual> removed_individuals;
 };
 
 #endif
