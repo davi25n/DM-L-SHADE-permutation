@@ -9,25 +9,10 @@ namespace FlowShop {
         InstanceData inst;
         std::ifstream file(caminho_arquivo);
 
-        // Fallback de segurança se o arquivo não existir
+        // Arquivo inexistente: erro (main mostra a mensagem e encerra com código 1),
+        // em vez de rodar com dados simulados e gravar um resultado falso
         if (!file.is_open()) {
-            std::cerr << "[ERRO PARSER] Falha ao abrir " << caminho_arquivo << ". Gerando dados simulados.\n";
-            inst.n_jobs = 50;
-            inst.n_machines = 2;
-            inst.proc_times.assign(50, std::vector<int>(2, 0));
-            inst.due_dates.assign(50, 0);
-
-            std::mt19937 gen(42);
-            std::uniform_int_distribution<int> dist_p(10, 99);
-            std::uniform_int_distribution<int> dist_d(100, 499);
-
-            for (int j = 0; j < 50; ++j) {
-                inst.due_dates[j] = dist_d(gen);
-                for (int m = 0; m < 2; ++m) {
-                    inst.proc_times[j][m] = dist_p(gen);
-                }
-            }
-            return inst;
+            throw std::runtime_error("nao foi possivel abrir '" + caminho_arquivo + "'");
         }
 
         try {
@@ -39,12 +24,22 @@ namespace FlowShop {
 
             inst.proc_times.assign(inst.n_jobs, std::vector<int>(inst.n_machines, 0));
 
-            // O formato da instância inclui uma linha de metadados após N e M.
+            // Instâncias Ta/I têm uma linha de metadados (um único número) após N e M;
+            // instâncias VFR não têm, e a linha seguinte já é o primeiro job (pares máquina/tempo).
             while (std::getline(file, line) && line.empty());
+            bool linha_pendente = false;  // true -> `line` já é o primeiro job e ainda não foi lida
+            {
+                std::stringstream meta_ss(line);
+                std::string token;
+                int n_tokens = 0;
+                while (meta_ss >> token) n_tokens++;
+                if (n_tokens > 1) linha_pendente = true;
+            }
 
             // Lê tempos de processamento
             for (int j = 0; j < inst.n_jobs; ++j) {
-                while (std::getline(file, line) && line.empty());
+                if (linha_pendente) linha_pendente = false;
+                else while (std::getline(file, line) && line.empty());
                 std::stringstream line_ss(line);
                 int maq, tempo;
                 while (line_ss >> maq >> tempo) {
@@ -55,14 +50,18 @@ namespace FlowShop {
             }
 
             // Procura pela tag 'duedate'
+            bool tem_duedate = false;
             while (std::getline(file, line)) {
                 std::string token = line;
                 // Remove espaços em branco
                 token.erase(remove_if(token.begin(), token.end(), ::isspace), token.end());
                 std::transform(token.begin(), token.end(), token.begin(), ::tolower);
                 //se der erro incluir quebra de linha
-                if (token.find("duedate") != std::string::npos) break;
+                if (token.find("duedate") != std::string::npos) { tem_duedate = true; break; }
             }
+
+            // Sem a seção 'Duedate' (ex.: instâncias VFR): due_dates fica vazio
+            if (!tem_duedate) return inst;
 
             // Lê as datas de vencimento
             inst.due_dates.reserve(inst.n_jobs);

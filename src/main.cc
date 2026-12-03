@@ -221,8 +221,26 @@ int main(int argc, char **argv) {
       return 1;
     }
 
+    // Tardiness and LMAX need due dates; instances without a 'Duedate' section (e.g. VFR) only allow
+    // Makespan and Completion. In the four-objective mode they are skipped (empty columns in results.csv);
+    // asking for one of them alone is an error, checked before the runs so no time is spent for nothing.
+    if (instance.due_dates.empty() && objectives.size() == 1) {
+      for (const string &objective : objectives) {
+        if (objective == "Tardiness" || objective == "LMAX") {
+          cerr << "Error: instance '" << instance_name << "' has no due dates; objective " << objective
+               << " needs them (use Makespan or Completion)." << endl;
+          delete g_flowshop_engine;
+          return 1;
+        }
+      }
+    }
+
     // Both checks run before the runs, so a job does not spend its whole time limit and then fail to save.
-    if (!split_instance_name(base_name(instance_name), results_name, results_seed)) {
+    // VFR instances (VFR<n>_<m>_<k>_Gap) have no seed in the name: full name, empty seed column
+    if (base_name(instance_name).compare(0, 3, "VFR") == 0) {
+      results_name = base_name(instance_name);
+      results_seed = "";
+    } else if (!split_instance_name(base_name(instance_name), results_name, results_seed)) {
       cerr << "Error: instance name '" << instance_name
            << "' does not follow <name>_<seed>... (e.g. Ta001_2.txt, I_3_10_4_1.txt)." << endl;
       delete g_flowshop_engine;
@@ -277,6 +295,14 @@ int main(int argc, char **argv) {
                         + (single_objective_file ? "" : "," + results_seed);
 
     for (const string &objective : objectives) {
+      // four-objective mode on an instance without due dates: Tardiness and LMAX are not run,
+      // their mean,best,calls columns stay empty so the line still matches the results.csv header
+      if (instance.due_dates.empty() && !instance_path.empty()
+          && (objective == "Tardiness" || objective == "LMAX")) {
+        results_line += ",,,";
+        cout << label << " " << objective << ": ignorado (instancia sem due dates)" << endl;
+        continue;
+      }
       g_objective = objective;
       g_objective_calls = 0;  // total calls of this objective over its num_runs runs
       vector<Fitness> bsf_fitness_array(num_runs);
