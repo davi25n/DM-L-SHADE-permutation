@@ -140,19 +140,48 @@ Fitness DMLSHADE::run()
         // Mining steps
         updateElite(pop, fitness, sorted_array);
         if (generation % mining_generation_step == 0){
-          if (use_time_limit && !hasTimeFor(last_mining_ms))
-            break;
-          double mining_start_ms = elapsedMs();
-          patterns = minePatterns();
-          last_mining_ms = elapsedMs() - mining_start_ms;
+            if (use_time_limit && !hasTimeFor(last_mining_ms))
+                break;
+            double mining_start_ms = elapsedMs();
+            patterns = minePatterns();
+            last_mining_ms = elapsedMs() - mining_start_ms;
 
-          int mpi = min((int)patterns.size(), pop_size); // max patterns insertions
-          for (size_t i = 0; i < mpi; i++) {
-            int idx = sorted_array[pop_size - 1 - i];
-            for (size_t j = 0; j < problem_size; j++) {
-                pop[idx][j] = patterns[i][j];
+            int mpi = min((int)patterns.size(), pop_size); // max patterns insertions
+            if (g_flowshop_engine != nullptr) {
+                for (size_t i = 0; i < mpi; i++) {
+                    int idx = sorted_array[pop_size - 1 - i];
+                    for (size_t j = 0; j < problem_size; j++) {
+                        pop[idx][j] = patterns[i][j];
+                    }
+                    // the pattern is a new point (a cluster center, never evaluated): evaluate it so
+                    // fitness[idx] matches pop[idx]; if the time limit is reached, stop the insertions
+                    if (!evaluateIndividualPermutational(pop[idx], fitness[idx]))
+                        break;  // time is up: the run ends after this generation
+                    nfes++;
+                    if (fitness[idx] < bsf_fitness) {
+                        bsf_fitness = fitness[idx];
+                        for (int j = 0; j < problem_size; j++)
+                            bsf_solution[j] = pop[idx][j];
+                    }
+                }
             }
-          }
+            else {
+                for (size_t i = 0; i < mpi; i++) {
+                    int idx = sorted_array[pop_size - 1 - i];
+                    for (size_t j = 0; j < problem_size; j++) {
+                        pop[idx][j] = patterns[i][j];
+                    }
+                    // the pattern is a new point (a cluster center, never evaluated): evaluate it so
+                    // fitness[idx] matches pop[idx] (CEC mode has no time limit)
+                    cec14_test_func(pop[idx], &fitness[idx], problem_size, 1, function_number);
+                    nfes++;
+                    if (fitness[idx] < bsf_fitness) {
+                        bsf_fitness = fitness[idx];
+                        for (int j = 0; j < problem_size; j++)
+                            bsf_solution[j] = pop[idx][j];
+                    }
+                }
+            }
         }
 
         for (int target = 0; target < pop_size; target++)

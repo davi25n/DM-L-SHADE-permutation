@@ -1,34 +1,46 @@
-# Prerequisites
-
-# Compiled Object files
+# ---------- Compilação (gerados pelo make) ----------
+*.o
+*.d
 *.slo
 *.lo
 *.obj
-
-# Precompiled Headers
 *.gch
 *.pch
-
-# Compiled Dynamic libraries
 *.so
 *.dylib
 *.dll
-
-# Fortran module files
 *.mod
 *.smod
-
-# Compiled Static libraries
 *.lai
 *.la
-#*.a
+# *.a NÃO é ignorado: src/lib/libpyclustering.a é necessário para compilar
 
-# Executables
+# ---------- Executáveis ----------
+/solver
+/solver_debug
 *.exe
 *.out
 *.app
 
-/função/
+# ---------- Saídas de execução ----------
+/resultados/
+/logs/
+nohup.out
+core
+core.*
+vgcore.*
+*.log
 
+# ---------- Pastas de desenvolvimento ----------
+/backup*/
+/.vscode/
+/função/
+/src/função/
 __pycache__/
-conversão.py
+*.pyc
+
+# ---------- Arquivos temporários de editor/sistema ----------
+*~
+*.swp
+*.swo
+.DS_Store

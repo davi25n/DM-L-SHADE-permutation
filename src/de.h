@@ -52,6 +52,9 @@ public:
   virtual Fitness run() = 0;
 protected:
   void evaluatePopulation(const vector<Individual> &pop, vector<Fitness> &fitness);
+  bool evaluateIndividualPermutational(Individual individual, Fitness &fitness);
+  bool evaluateIndividualContinuous(Individual individual, Fitness &fitness);
+  bool evaluateIndividual(Individual individual, Fitness &fitness);
   void initializeFitnessFunctionParameters();
 
   void initializeParameters();

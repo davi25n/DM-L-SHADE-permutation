@@ -21,25 +21,18 @@ void searchAlgorithm::initializeParameters() {
   initializeFitnessFunctionParameters();
 }
 
-//usado em LSHADE na linha 32 e por DMLSHADE na linha 44.
-//recebe como parametros o vetor pop e o vetor fitness correspondente
+// evaluates the first pop_size individuals of pop, writing each value in the same position of fitness.
+// Used by LSHADE::run and DMLSHADE::run (initial population and children of each generation)
 void searchAlgorithm::evaluatePopulation(const vector<Individual> &pop, vector<Fitness> &fitness) {
   if (g_flowshop_engine != nullptr) {
     for (int i = 0; i < pop_size; i++) {
       // not enough time for one more evaluation: the remaining individuals get an infinite
       // fitness, so they never replace their parents, and the search is terminated
-      if (use_time_limit && !hasTimeFor(avgEvalMs())) {
-        time_is_up = true;
+      if (!evaluateIndividualPermutational(pop[i], fitness[i])) {
         for (int k = i; k < pop_size; k++)
           fitness[k] = std::numeric_limits<Fitness>::infinity();
         break;
       }
-      auto eval_start = std::chrono::steady_clock::now();
-      vector<double> keys(pop[i], pop[i] + problem_size);
-      fitness[i] = g_flowshop_engine->evaluate(keys, "PFS", g_objective);
-      g_objective_calls++;
-      total_eval_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - eval_start).count();
-      timed_evals++;
     }
   }else {
       for (int i = 0; i < pop_size; i++) {
@@ -47,6 +40,39 @@ void searchAlgorithm::evaluatePopulation(const vector<Individual> &pop, vector<F
       }
   }
   
+}
+
+// flowshop: decodes the random keys of one individual into a job sequence and evaluates the current
+// objective (g_objective). Counts the call (g_objective_calls) and updates the average evaluation time.
+// Returns false, without evaluating, when the time limit does not allow one more evaluation
+// (and marks the search as terminated)
+bool searchAlgorithm::evaluateIndividualPermutational(Individual individual, Fitness &fitness) {
+  if (use_time_limit && !hasTimeFor(avgEvalMs())) {
+    time_is_up = true;
+    return false;
+  }
+  auto eval_start = std::chrono::steady_clock::now();
+  vector<double> keys(individual, individual + problem_size);
+  fitness = g_flowshop_engine->evaluate(keys, "PFS", g_objective);
+  g_objective_calls++;
+  total_eval_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - eval_start).count();
+  timed_evals++;
+  return true;
+}
+
+// CEC 2014 benchmark function (--f mode): no time limit, so it always evaluates and returns true
+bool searchAlgorithm::evaluateIndividualContinuous(Individual individual, Fitness &fitness) {
+  cec14_test_func(individual, &fitness, problem_size, 1, function_number);
+  return true;
+}
+
+// evaluates one individual with the evaluation of the current problem: flowshop (--i) or CEC (--f).
+// Returns false only when the flowshop time limit is reached (see evaluateIndividualPermutational)
+bool searchAlgorithm::evaluateIndividual(Individual individual, Fitness &fitness) {//funçoes evaluate sendo usadas tanto em 2 lugares de dm-lshade.cc quanto em searchAlgorithm::evaluatePopulation
+  if (g_flowshop_engine != nullptr)                                                // data-mining e evaluate
+    return evaluateIndividualPermutational(individual, fitness);// evaluateIndividualContinuous pouco usado devido à simplicidade, mas existente
+  else                                                          // para facilitar alguns usos posteriores
+    return evaluateIndividualContinuous(individual, fitness);
 }
 
 void searchAlgorithm::initializeFitnessFunctionParameters() {
