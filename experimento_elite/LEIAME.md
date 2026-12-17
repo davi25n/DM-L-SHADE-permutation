@@ -17,8 +17,12 @@ Maior tarefa: ~1 h (200x20). Tempo total de CPU: ~54 h; com o cluster livre, ter
 ## Como rodar no cluster
 
 A pasta `experimento_elite/` precisa estar **dentro da pasta do projeto** no cluster
-(`/home/cpaluno01/.local/DM-L-SHADE-permutation/experimento_elite`), porque usa
-`../src/include`, `../src/lib`, `../src/input_data` e `../src/instancias` de lá.
+(`/home/cpaluno01/.local/DM-L-SHADE-permutation/experimento_elite`), porque usa `../src/instancias`.
+
+Os executáveis já vêm prontos em `bin/`. Eles foram compilados com `-static` fora do cluster, porque o g++ do cluster não aceita `-std=c++14`.
+
+Para recompilar uma variante (fora do cluster), copie `fontes/<v>` para uma pasta com links para `src/include`, `src/lib` e `src/input_data` do projeto e rode:
+`make LDFLAGS="./src/lib/libpyclustering.a -lm -pthread -static"`
 
 ```bash
 cd ~/.local/DM-L-SHADE-permutation/experimento_elite

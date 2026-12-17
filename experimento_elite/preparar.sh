@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prepara o experimento do elite: compila as 3 variantes e gera comandos_elite.txt.
+# Prepara o experimento do elite: monta as pastas das 3 variantes e gera comandos_elite.txt.
 # Rodar no no de entrada, de dentro de experimento_elite/ (que fica na pasta do projeto):
 #   cd experimento_elite && bash preparar.sh
 #
@@ -9,20 +9,19 @@
 #   semdup:   item 1 + item 2 (copias, e cada individuo entra no elite uma unica vez)
 set -e
 cd "$(dirname "$0")"
-PROJ=$(cd .. && pwd)   # pasta do projeto: de onde vem include/, lib/, input_data/ e instancias/
+PROJ=$(cd .. && pwd)   # pasta do projeto: de onde vem src/instancias/
 
-for d in include lib input_data instancias; do
-  [ -e "$PROJ/src/$d" ] || { echo "Erro: $PROJ/src/$d nao existe"; exit 1; }
-done
+[ -d "$PROJ/src/instancias" ] || { echo "Erro: $PROJ/src/instancias nao existe"; exit 1; }
 
+# os executaveis vem prontos em bin/ (compilados com -static fora do cluster: o g++ do cluster
+# nao aceita -std=c++14). Para recompilar, ver fontes/ e o LEIAME.md
 for v in ponteiro copia semdup; do
   echo "== $v"
+  [ -x "bin/solver_$v" ] || { echo "Erro: bin/solver_$v nao existe"; exit 1; }
   rm -rf "variantes/$v"
-  mkdir -p "variantes/$v/resultados"
-  cp -r "fontes/$v/." "variantes/$v/"
-  # o que nao muda entre variantes vem do projeto por link (nao copia 60 MB 3 vezes)
-  for d in include lib input_data instancias; do ln -s "$PROJ/src/$d" "variantes/$v/src/$d"; done
-  (cd "variantes/$v" && make -j4 > make.log 2>&1) || { echo "Erro ao compilar $v (veja variantes/$v/make.log)"; exit 1; }
+  mkdir -p "variantes/$v/src" "variantes/$v/resultados"
+  cp "bin/solver_$v" "variantes/$v/solver"
+  ln -s "$PROJ/src/instancias" "variantes/$v/src/instancias"
 done
 
 # 3 instancias de cada classe de Taillard ate 200x20 (Ta111-120, 500x20, fica de fora: 2,5 h por tarefa)
