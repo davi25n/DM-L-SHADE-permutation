@@ -1,0 +1,37 @@
+#!/bin/bash
+# Teste da injecao de padroes: 50 instancias Ta x 2 objetivos x 2 variantes = 200 tarefas.
+# Cada tarefa executa uma linha de comandos_injecao.txt e grava
+# variantes/<variante>/resultados/partes/<instancia>_<objetivo>.csv
+#
+# Uso (dentro de experimento_injecao/, depois de bash preparar.sh):
+#   qsub injecao.pbs
+# Acompanhar:          qstat -t -u $USER
+# Quantas terminaram:  ls variantes/*/resultados/partes | grep -c csv     (esperado: 200)
+# Analise:             python3 analisar.py
+# Refazer tarefas:     qsub -J 57-60 injecao.pbs
+
+#PBS -N injecao
+#PBS -q workq
+#PBS -J 1-200
+# ncpus=2: 1 nucleo fisico por tarefa (hyper-threading), importante porque a parada e por tempo
+#PBS -l select=1:ncpus=2:mem=1gb
+# a maior tarefa (Ta09x, 200x10) leva ~30 min (10 execucoes x 200 x 10 x 90 ms)
+#PBS -l walltime=01:30:00
+#PBS -j oe
+#PBS -o logs/
+#PBS -M davineves.c25@gmail.com
+#PBS -m ae
+
+cd "$PBS_O_WORKDIR" || exit 1
+
+comando=$(sed -n "${PBS_ARRAY_INDEX}p" comandos_injecao.txt)
+if [ -z "$comando" ]; then
+  echo "Erro: linha ${PBS_ARRAY_INDEX} de comandos_injecao.txt nao existe."
+  exit 1
+fi
+
+echo "$(date '+%F %T') $(hostname) tarefa ${PBS_ARRAY_INDEX}: $comando"
+eval "$comando"
+saida=$?
+echo "$(date '+%F %T') fim, saida=$saida"
+exit $saida

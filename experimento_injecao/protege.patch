@@ -1,0 +1,13 @@
+--- atual/src/dm-lshade.cc	2026-12-17 19:36:43.794491883 +0000
++++ protege/src/dm-lshade.cc	2026-12-17 19:36:43.830491885 +0000
+@@ -148,7 +148,9 @@
+             patterns = minePatterns();
+             last_mining_ms = elapsedMs() - mining_start_ms;
+ 
+-            int mpi = min((int)patterns.size(), pop_size); // max patterns insertions
++            // max patterns insertions: at most pop_size - 1, so the best individual (sorted_array[0]) is never
++            // overwritten; at the end of the run the population (down to 4) is smaller than the number of patterns
++            int mpi = min((int)patterns.size(), pop_size - 1);
+             if (g_flowshop_engine != nullptr) {
+                 for (size_t i = 0; i < mpi; i++) {
+                     int idx = sorted_array[pop_size - 1 - i];
