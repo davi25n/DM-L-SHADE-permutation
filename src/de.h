@@ -194,6 +194,9 @@ public:
   // best individuals seen (a copy of each vector + its fitness); copies, not pointers into pop,
   // because pop rows are overwritten in place and the stored fitness would stop matching the vector
   vector<tuple<vector<double>, double>> elite;
+  // is_new[i] = 1 while pop[i] has not been offered to the elite yet (aligned with pop): each
+  // solution enters the elite at most once, so the elite holds the best distinct solutions seen
+  vector<char> is_new;
   // individuals taken out of pop by reducePopulationWithSort; `elite` may still point to them,
   // so they are only freed at the end of run()
   vector<Individual> removed_individuals;

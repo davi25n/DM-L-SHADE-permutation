@@ -42,6 +42,8 @@ Fitness DMLSHADE::run()
 
     // evaluate the initial population's fitness values
     evaluatePopulation(pop, fitness);
+    // the whole initial population is new: it is offered to the elite in the first updateElite
+    is_new.assign(pop_size, 1);
 
     Individual bsf_solution = (variable *)malloc(sizeof(variable) * problem_size);
     Fitness bsf_fitness;
@@ -158,6 +160,7 @@ Fitness DMLSHADE::run()
                     if (!evaluateIndividualPermutational(pop[idx], fitness[idx]))
                         break;  // time is up: the run ends after this generation
                     nfes++;
+                    is_new[idx] = 1;  // the injected pattern is a new solution
                     if (fitness[idx] < bsf_fitness) {
                         bsf_fitness = fitness[idx];
                         for (int j = 0; j < problem_size; j++)
@@ -175,6 +178,7 @@ Fitness DMLSHADE::run()
                     // fitness[idx] matches pop[idx] (CEC mode has no time limit)
                     cec14_test_func(pop[idx], &fitness[idx], problem_size, 1, function_number);
                     nfes++;
+                    is_new[idx] = 1;  // the injected pattern is a new solution
                     if (fitness[idx] < bsf_fitness) {
                         bsf_fitness = fitness[idx];
                         for (int j = 0; j < problem_size; j++)
@@ -261,6 +265,7 @@ Fitness DMLSHADE::run()
                 fitness[i] = children_fitness[i];
                 for (int j = 0; j < problem_size; j++)
                     pop[i][j] = children[i][j];
+                is_new[i] = 1;  // the child replaced its parent: a new solution in this position
             }
             else if (children_fitness[i] < fitness[i])
             {
@@ -286,6 +291,7 @@ Fitness DMLSHADE::run()
                 fitness[i] = children_fitness[i];
                 for (int j = 0; j < problem_size; j++)
                     pop[i][j] = children[i][j];
+                is_new[i] = 1;  // the child replaced its parent: a new solution in this position
 
                 // successful parameters are preserved in S_F and S_CR
                 success_sf.push_back(pop_sf[i]);
@@ -368,6 +374,7 @@ Fitness DMLSHADE::run()
     // free all the memory allocated by this run; without this, every run of the same process kept its
     // population, children and archive allocated. `elite` is cleared so the next run starts empty
     elite.clear();
+    is_new.clear();
     for (Individual individual : pop) free(individual);
     for (Individual individual : removed_individuals) free(individual);
     for (Individual individual : children) free(individual);
@@ -423,6 +430,9 @@ void DMLSHADE::operateCurrentToPBest1BinWithArchive(const vector<Individual> &po
 void DMLSHADE::updateElite(const vector<Individual> &pop, vector<Fitness> &fitness, int* sorted_indexes)
 {
     for (size_t i = 0; i < pop.size(); i++) {
+        // only solutions not offered yet: an unchanged individual would add a duplicate of itself
+        if (!is_new[sorted_indexes[i]]) continue;
+        is_new[sorted_indexes[i]] = 0;
         Individual ind = pop[sorted_indexes[i]];
         elite.push_back({ vector<double>(ind, ind + problem_size), fitness[sorted_indexes[i]] });
     }
@@ -484,6 +494,7 @@ void DMLSHADE::reducePopulationWithSort(vector<Individual> &pop, vector<Fitness>
     // kept (not freed) because `elite` may still point to it; freed at the end of run()
     removed_individuals.push_back(pop[worst_ind]);
     pop.erase(pop.begin() + worst_ind);
+    is_new.erase(is_new.begin() + worst_ind);  // keeps is_new aligned with pop
     fitness.erase(fitness.begin() + worst_ind);
     pop_size--;
   }
