@@ -365,8 +365,8 @@ Fitness DMLSHADE::run()
 
     Fitness result = bsf_fitness - optimum;
 
-    // free all the memory allocated by this run (after the last use of `elite`, which points into pop);
-    // without this, every run of the same process kept its population, children and archive allocated
+    // free all the memory allocated by this run; without this, every run of the same process kept its
+    // population, children and archive allocated. `elite` is cleared so the next run starts empty
     elite.clear();
     for (Individual individual : pop) free(individual);
     for (Individual individual : removed_individuals) free(individual);
@@ -423,9 +423,10 @@ void DMLSHADE::operateCurrentToPBest1BinWithArchive(const vector<Individual> &po
 void DMLSHADE::updateElite(const vector<Individual> &pop, vector<Fitness> &fitness, int* sorted_indexes)
 {
     for (size_t i = 0; i < pop.size(); i++) {
-        elite.push_back({ pop[sorted_indexes[i]], fitness[sorted_indexes[i]] });
+        Individual ind = pop[sorted_indexes[i]];
+        elite.push_back({ vector<double>(ind, ind + problem_size), fitness[sorted_indexes[i]] });
     }
-    std::sort(elite.begin(), elite.end(), [](tuple<Individual, double> el1, tuple<Individual, double> el2) {
+    std::sort(elite.begin(), elite.end(), [](const tuple<vector<double>, double> &el1, const tuple<vector<double>, double> &el2) {
       return get<1>(el1) < get<1>(el2);
     });
     
@@ -438,7 +439,7 @@ vector<map<int, double>> DMLSHADE::minePatterns()
 {
     vector<vector<double>> data;
     for (size_t i = 0; i < elite.size(); i++)
-        data.push_back(vector<double>(get<0>(elite[i]), get<0>(elite[i]) + problem_size));
+        data.push_back(get<0>(elite[i]));
 
     vector<vector<double> > start_centers;
     xmeans_data output_result;

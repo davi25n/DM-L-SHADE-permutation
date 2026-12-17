@@ -191,7 +191,9 @@ public:
   int number_of_patterns;
   int mining_generation_step;
 
-  vector<tuple<Individual, double>> elite;
+  // best individuals seen (a copy of each vector + its fitness); copies, not pointers into pop,
+  // because pop rows are overwritten in place and the stored fitness would stop matching the vector
+  vector<tuple<vector<double>, double>> elite;
   // individuals taken out of pop by reducePopulationWithSort; `elite` may still point to them,
   // so they are only freed at the end of run()
   vector<Individual> removed_individuals;
