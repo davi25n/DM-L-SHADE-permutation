@@ -7,6 +7,18 @@
 
 #include"de.h"
 
+// restart on stagnation (idea B): when RESTART_WINDOW of the budget (time or evaluations) passes without a
+// novelty (an improvement of the best or a restart), the population is restarted, until RESTART_LAST of the budget
+#ifndef RESTART_WINDOW
+#define RESTART_WINDOW 0.10
+#endif
+#ifndef RESTART_LAST
+#define RESTART_LAST 0.90
+#endif
+// at the r-th restart the r best of the elite are kept, at most RESTART_KEEP_RATE of the population (at least 1)
+#ifndef RESTART_KEEP_RATE
+#define RESTART_KEEP_RATE 0.10
+#endif
 #include <algorithm>
 #include <pyclustering/cluster/kmeans.hpp>
 #include <pyclustering/cluster/xmeans.hpp>
@@ -156,6 +168,11 @@ Fitness DMLSHADE::run()
     // duration of the last pattern mining, used to check if there is time for the next one
     double last_mining_ms = 0;
 
+    // restart on stagnation: progress (0..1) of the last novelty, best already seen and number of restarts
+    double last_novelty = 0;
+    Fitness last_bsf_seen = bsf_fitness;
+    int n_restarts = 0;
+
     // main loop
     // stopping criterion: time limit (flowshop) or number of fitness evaluations (CEC)
     while (use_time_limit ? (!time_is_up && hasTimeFor(avgEvalMs())) : (nfes < max_num_evaluations))
@@ -179,7 +196,7 @@ Fitness DMLSHADE::run()
             // max patterns insertions: at most pop_size - 1, so the best individual (sorted_array[0]) is never
             // overwritten; at the end of the run the population (down to 4) is smaller than the number of patterns
             int mpi = min((int)patterns.size(), pop_size - 1);
-            if (unique_pop) {
+            if (g_flowshop_engine != nullptr) {
                 // `placed` counts the patterns injected (they replace the worst individuals, at most mpi);
                 // with a unique population a pattern whose sequence is already in pop is skipped (not evaluated)
                 int placed = 0;
@@ -446,6 +463,68 @@ Fitness DMLSHADE::run()
                 p_num = 2;
         }
 
+        // restart on stagnation (idea B)
+        // progress of the run in the stopping criterion in use: fraction of the time or of the evaluations
+        double progress = use_time_limit ? min(elapsedMs() / max_time_ms, 1.0) : (double)nfes / max_num_evaluations;
+        if (bsf_fitness < last_bsf_seen) {  // novelty: the best improved in this generation
+            last_bsf_seen = bsf_fitness;
+            last_novelty = progress;
+        }
+        if (progress - last_novelty >= RESTART_WINDOW && progress < RESTART_LAST && !elite.empty()) {
+            n_restarts++;
+            // offer to the elite what the last generation produced (updateElite only runs at the start of the
+            // next generation): nothing of the old region is discarded before passing through the elite
+            for (int i = 0; i < pop_size; i++)
+                sorted_array[i] = i;
+            updateElite(pop, fitness, sorted_array);
+            // the r-th restart keeps the r best of the elite (sorted by fitness, distinct sequences), with their
+            // stored fitness (no evaluation); at most RESTART_KEEP_RATE of the population, at least 1
+            int keep = min(n_restarts, max(1, (int)(RESTART_KEEP_RATE * pop_size)));
+            keep = min(keep, (int)elite.size());
+            for (int i = 0; i < keep; i++) {
+                const vector<double> &keys = get<0>(elite[i]);
+                for (int j = 0; j < problem_size; j++)
+                    pop[i][j] = keys[j];
+                fitness[i] = get<1>(elite[i]);
+                is_new[i] = 0;  // already in the elite
+            }
+            // the rest of the population: uniform random, like the initial population, evaluated now
+            for (int i = keep; i < pop_size; i++) {
+                for (int j = 0; j < problem_size; j++)
+                    pop[i][j] = ((max_region - min_region) * randDouble()) + min_region;
+                is_new[i] = 1;
+            }
+            for (int i = keep; i < pop_size; i++) {
+                if (!evaluateIndividual(pop[i], fitness[i])) {
+                    // time is up: the ones not evaluated get infinite fitness (never selected) and the run ends
+                    for (int k = i; k < pop_size; k++)
+                        fitness[k] = std::numeric_limits<Fitness>::infinity();
+                    break;
+                }
+                nfes++;
+                if ((fitness[i] - optimum) < epsilon)
+                    fitness[i] = optimum;
+                if (fitness[i] < bsf_fitness) {
+                    bsf_fitness = fitness[i];
+                    for (int j = 0; j < problem_size; j++)
+                        bsf_solution[j] = pop[i][j];
+                }
+            }
+            // the archive holds parents of the old region: emptied so it does not pull the search back there.
+            // The elite and the memories of F and CR (memory_sf, memory_cr, memory_pos) are kept
+            arc_ind_count = 0;
+            last_bsf_seen = bsf_fitness;
+            last_novelty = progress;  // the restart is a novelty: the next window starts now
+            if (unique_pop) {
+                // the population was replaced: recompute the sequence of every individual
+                pop_seq_count.clear();
+                for (int i = 0; i < pop_size; i++) {
+                    vector<int> seq = g_flowshop_engine->bucket_sort_decode(vector<double>(pop[i], pop[i] + problem_size), 0, problem_size);
+                    uint64_t h = hashSequence(seq);
+                    popSeqSet(i, std::move(seq), h);
+                }
+            }
+        }
     }
 
     Fitness result = bsf_fitness - optimum;
