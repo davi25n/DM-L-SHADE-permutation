@@ -14,6 +14,8 @@
 #include <iomanip>
 #include <string.h>
 #include <vector>
+#include <unordered_set>
+#include <cstdint>
 #include <math.h>
 #include <chrono>
 #include <limits>
@@ -193,7 +195,12 @@ public:
 
   // best individuals seen (a copy of each vector + its fitness); copies, not pointers into pop,
   // because pop rows are overwritten in place and the stored fitness would stop matching the vector
-  vector<tuple<vector<double>, double>> elite;
+  // each entry: keys, fitness and the hash of the decoded sequence (see sequenceHash)
+  vector<tuple<vector<double>, double, uint64_t>> elite;
+  // hashes of the sequences in the elite: a solution only enters if its SEQUENCE is not there yet
+  // (many different key vectors decode to the same sequence)
+  std::unordered_set<uint64_t> elite_sequences;
+  uint64_t sequenceHash(const vector<double> &keys) const;
   // is_new[i] = 1 while pop[i] has not been offered to the elite yet (aligned with pop): each
   // solution enters the elite at most once, so the elite holds the best distinct solutions seen
   vector<char> is_new;
