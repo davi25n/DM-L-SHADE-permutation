@@ -73,9 +73,9 @@ Tardiness and TMAX need due dates. Instances without due dates, such as VFR, onl
 
 ### Runs and results
 
-Each objective is run 10 times. Each run stops after a time limit of n times m times 90 milliseconds, where n is the number of jobs and m is the number of machines.
+Each objective is run 5 times. Each run stops after a time limit of n times m times 90 milliseconds, where n is the number of jobs and m is the number of machines.
 
-The results line has the columns `arquivo`, `n_jobs`, `n_machines`, `media`, `melhor` and `chamadas`. They are the instance name, its size, the mean and the best result of the 10 runs, and the mean number of calls to the objective function per run. The file `results.csv` also has a column with the seed.
+The results line has the columns `arquivo`, `n_jobs`, `n_machines`, `media`, `melhor` and `chamadas`. They are the instance name, its size, the mean and the best result of the 5 runs, and the mean number of calls to the objective function per run. The file `results.csv` also has a column with the seed.
 
 > **Nota:** o tempo cresce rápido com o tamanho. Uma instância VFR de 800 jobs e 60 máquinas leva 72 minutos por execução, ou 12 horas para as 10. Por isso, no cluster, rodamos um objetivo por tarefa com `--partes`.
 

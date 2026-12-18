@@ -1,0 +1,36 @@
+#!/bin/bash
+# Rodada final: todas as instancias Ta, VFR e I, 5 execucoes por objetivo, uma tarefa por (instancia, objetivo).
+# Cada tarefa executa uma linha de comandos.txt e grava resultados/partes/<instancia>_<objetivo>.csv.
+#
+# Uso (dentro de rodada_final/, no no de entrada):
+#   mkdir -p logs && qsub final.pbs
+# Acompanhar:           qstat -t -u $USER | grep -c " R "
+# Quantas terminaram:   ls resultados/partes | wc -l      (esperado: 5040)
+# Refazer tarefas:      qsub -J 57-60 final.pbs  (o PBS Pro exige inicio < fim; so a 57: -J 57-58:2)
+
+#PBS -N final
+#PBS -q workq
+#PBS -J 1-5040
+# ncpus=2: os nos tem hyper-threading; 2 logicos = 1 nucleo fisico por tarefa (a parada e por tempo).
+# mem=2gb: como no experimento de exploracao (VFR800 com a populacao sem repetidas), com folga.
+#PBS -l select=1:ncpus=2:mem=2gb
+# maior tarefa: VFR800x60, 5 execucoes x 800 x 60 x 90 ms = 6 h
+#PBS -l walltime=08:00:00
+#PBS -j oe
+#PBS -o logs/
+#PBS -M davineves.c25@gmail.com
+#PBS -m ae
+
+cd "$PBS_O_WORKDIR" || exit 1
+
+comando=$(sed -n "${PBS_ARRAY_INDEX}p" comandos.txt)
+if [ -z "$comando" ]; then
+  echo "Erro: linha ${PBS_ARRAY_INDEX} de comandos.txt nao existe."
+  exit 1
+fi
+
+echo "$(date '+%F %T') $(hostname) tarefa ${PBS_ARRAY_INDEX}: $comando"
+eval "$comando"
+saida=$?
+echo "$(date '+%F %T') fim, saida=$saida"
+exit $saida
