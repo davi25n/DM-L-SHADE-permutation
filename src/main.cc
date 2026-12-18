@@ -50,19 +50,15 @@ FlowShop::FlowShopEngine *g_flowshop_engine = nullptr;
 string g_objective;
 unsigned long long g_objective_calls = 0;
 
-void cleanup_binary_func();
-
 // objectives run by "--i <instance>", in this order (also the column order of the results line)
 static const vector<string> ALL_OBJECTIVES = {"Makespan", "Tardiness", "LMAX", "Completion"};
 static const string RESULTS_DIR = "resultados";
 // single results file shared by all executions; must already exist with its header line
 static const string RESULTS_FILE = "results.csv";
 
-static bool is_objective(const string &name) {
-  for (const string &objective : ALL_OBJECTIVES)
-    if (objective == name) return true;
-  return false;
-}
+void cleanup_binary_func();
+
+static bool is_objective(const string &name);
 
 int main(int argc, char **argv) {
   string instance_path;
@@ -322,4 +318,10 @@ int main(int argc, char **argv) {
   delete g_flowshop_engine;
   cleanup_binary_func();
   return 0;
+}
+
+static bool is_objective(const string &name) {
+  for (const string &objective : ALL_OBJECTIVES)
+    if (objective == name) return true;
+  return false;
 }
