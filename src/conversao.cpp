@@ -202,7 +202,6 @@ namespace FlowShop {
     // 4. AVALIAÇÃO COM CHAVES CONTINUAS (EVALUATE)
     // =====================================================================
     double FlowShopEngine::evaluate(const std::vector<double>& keys, const std::string& mode, const std::string& objective) {
-        cfo_count++;
         int n = n_jobs;
         int m = n_machines;
 
@@ -282,7 +281,6 @@ namespace FlowShop {
     // 5. AVALIAÇÃO COM PERMUTAÇÃO DIRETA
     // =====================================================================
     double FlowShopEngine::evaluate_with_permutation(const std::vector<int>& permutation, const std::string& objective) {
-        cfo_count++;
         int n = n_jobs;
         int m = n_machines;
 

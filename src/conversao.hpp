@@ -27,15 +27,10 @@ namespace FlowShop {
         int n_machines;
         std::vector<std::vector<int>> proc_times;
         std::vector<int> due_dates;
-        unsigned long long cfo_count;
 
     public:
         FlowShopEngine(int nj, int nm, const std::vector<std::vector<int>>& pt, const std::vector<int>& dd)
-            : n_jobs(nj), n_machines(nm), proc_times(pt), due_dates(dd), cfo_count(0) {}
-
-        // Resetador e contadores
-        unsigned long long getCfoCount() const { return cfo_count; }
-        void resetCfoCount() { cfo_count = 0; }
+            : n_jobs(nj), n_machines(nm), proc_times(pt), due_dates(dd) {}
 
         // Mapeamento de métodos estáticos
         static InstanceData carregar_instancia_txt(const std::string& caminho_arquivo);
