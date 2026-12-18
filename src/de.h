@@ -15,6 +15,7 @@
 #include <string.h>
 #include <vector>
 #include <unordered_set>
+#include <unordered_map>
 #include <cstdint>
 #include <math.h>
 #include <chrono>
@@ -204,6 +205,26 @@ public:
   // is_new[i] = 1 while pop[i] has not been offered to the elite yet (aligned with pop): each
   // solution enters the elite at most once, so the elite holds the best distinct solutions seen
   vector<char> is_new;
+  // unique population: sequence and its hash for each individual of pop (aligned with pop),
+  // and how many individuals of pop have each sequence. No new individual enters pop with a sequence already there
+  vector<vector<int>> pop_seq;
+  vector<uint64_t> pop_hash;
+  std::unordered_map<uint64_t, int> pop_seq_count;
+  static uint64_t hashSequence(const vector<int> &seq);
+  vector<int> decodeChild(const double *child, const vector<int> &parent_seq) const;
+  void popSeqRemove(int i) {
+    auto it = pop_seq_count.find(pop_hash[i]);
+    if (it != pop_seq_count.end() && --it->second == 0) pop_seq_count.erase(it);
+  }
+  void popSeqSet(int i, vector<int> seq, uint64_t h) {
+    pop_seq[i] = std::move(seq);
+    pop_hash[i] = h;
+    pop_seq_count[h]++;
+  }
+  bool popHasSequence(uint64_t h) const {
+    auto it = pop_seq_count.find(h);
+    return it != pop_seq_count.end() && it->second > 0;
+  }
   // individuals taken out of pop by reducePopulationWithSort; `elite` may still point to them,
   // so they are only freed at the end of run()
   vector<Individual> removed_individuals;

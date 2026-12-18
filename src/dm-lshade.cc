@@ -6,6 +6,7 @@
 */
 
 #include"de.h"
+
 #include <algorithm>
 #include <pyclustering/cluster/kmeans.hpp>
 #include <pyclustering/cluster/xmeans.hpp>
@@ -44,6 +45,33 @@ Fitness DMLSHADE::run()
     evaluatePopulation(pop, fitness);
     // the whole initial population is new: it is offered to the elite in the first updateElite
     is_new.assign(pop_size, 1);
+
+    // unique population: only in flowshop mode (CEC has no sequences)
+    const bool unique_pop = g_flowshop_engine != nullptr;
+    vector<char> same_as_parent(pop_size, 0);  // child i has the same sequence as pop[i] (not evaluated)
+    if (unique_pop) {
+        pop_seq.assign(pop_size, vector<int>());
+        pop_hash.assign(pop_size, 0);
+        pop_seq_count.clear();
+        // the random initial population may repeat a sequence only in tiny instances (n! < population)
+        for (int i = 0; i < pop_size; i++) {
+            vector<int> seq = g_flowshop_engine->bucket_sort_decode(vector<double>(pop[i], pop[i] + problem_size), 0, problem_size);
+            uint64_t h = hashSequence(seq);
+            popSeqSet(i, std::move(seq), h);
+        }
+    }
+    // a child enters pop only if its sequence is not there yet (its parent's own sequence does not count:
+    // the child replaces it). Updates the sequence of position i when it enters
+    auto admit_child = [&](int i, Individual child) -> bool {
+        if (same_as_parent[i]) return true;
+        vector<int> seq = decodeChild(child, pop_seq[i]);
+        uint64_t h = hashSequence(seq);
+        if (h == pop_hash[i]) return true;    // same sequence as the parent (keys with ties)
+        if (popHasSequence(h)) return false;  // repeats another individual: the parent stays
+        popSeqRemove(i);
+        popSeqSet(i, std::move(seq), h);
+        return true;
+    };
 
     Individual bsf_solution = (variable *)malloc(sizeof(variable) * problem_size);
     Fitness bsf_fitness;
@@ -151,11 +179,29 @@ Fitness DMLSHADE::run()
             // max patterns insertions: at most pop_size - 1, so the best individual (sorted_array[0]) is never
             // overwritten; at the end of the run the population (down to 4) is smaller than the number of patterns
             int mpi = min((int)patterns.size(), pop_size - 1);
-            if (g_flowshop_engine != nullptr) {
-                for (size_t i = 0; i < mpi; i++) {
-                    int idx = sorted_array[pop_size - 1 - i];
+            if (unique_pop) {
+                // `placed` counts the patterns injected (they replace the worst individuals, at most mpi);
+                // with a unique population a pattern whose sequence is already in pop is skipped (not evaluated)
+                int placed = 0;
+                for (size_t i = 0; i < patterns.size() && placed < mpi; i++) {
+                    vector<int> pat_seq;
+                    uint64_t pat_hash = 0;
+                    if (unique_pop) {
+                        vector<double> pat_keys(problem_size);
+                        for (int j = 0; j < problem_size; j++)
+                            pat_keys[j] = patterns[i].at(j);
+                        pat_seq = g_flowshop_engine->bucket_sort_decode(pat_keys, 0, problem_size);
+                        pat_hash = hashSequence(pat_seq);
+                        if (popHasSequence(pat_hash)) continue;
+                    }
+                    int idx = sorted_array[pop_size - 1 - placed];
+                    placed++;
                     for (size_t j = 0; j < problem_size; j++) {
                         pop[idx][j] = patterns[i][j];
+                    }
+                    if (unique_pop) {
+                        popSeqRemove(idx);
+                        popSeqSet(idx, std::move(pat_seq), pat_hash);
                     }
                     // the pattern is a new point (a cluster center, never evaluated): evaluate it so
                     // fitness[idx] matches pop[idx]; if the time limit is reached, stop the insertions
@@ -227,7 +273,30 @@ Fitness DMLSHADE::run()
         }
 
         // evaluate the children's fitness values
-        evaluatePopulation(children, children_fitness);
+        if (unique_pop) {
+            // a child with the same sequence as its parent has the parent's fitness: no evaluation (n comparisons
+            // instead of an evaluation). Ties in the keys count as "different" and are evaluated normally
+            for (int i = 0; i < pop_size; i++) {
+                same_as_parent[i] = 1;
+                const vector<int> &seq = pop_seq[i];
+                for (int t = 1; t < problem_size; t++)
+                    if (!(children[i][seq[t - 1]] < children[i][seq[t]])) { same_as_parent[i] = 0; break; }
+                if (same_as_parent[i]) {
+                    children_fitness[i] = fitness[i];
+                    continue;
+                }
+                if (!evaluateIndividual(children[i], children_fitness[i])) {
+                    // time is up: the children not evaluated get infinite fitness (never selected)
+                    for (int k = i; k < pop_size; k++) {
+                        children_fitness[k] = std::numeric_limits<Fitness>::infinity();
+                        same_as_parent[k] = 0;
+                    }
+                    break;
+                }
+            }
+        }
+        else
+            evaluatePopulation(children, children_fitness);
 
         /////////////////////////////////////////////////////////////////////////
         // update the bsf-solution and check the current number of fitness evaluations
@@ -264,13 +333,20 @@ Fitness DMLSHADE::run()
         {
             if (children_fitness[i] == fitness[i])
             {
+                if (unique_pop && !admit_child(i, children[i]))
+                    continue;  // its sequence is already in the population: the parent stays
                 fitness[i] = children_fitness[i];
                 for (int j = 0; j < problem_size; j++)
                     pop[i][j] = children[i][j];
-                is_new[i] = 1;  // the child replaced its parent: a new solution in this position
+                // the child replaced its parent: a new solution in this position (with the parent's sequence it
+                // is the same solution, already offered to the elite)
+                if (!(unique_pop && same_as_parent[i]))
+                    is_new[i] = 1;
             }
             else if (children_fitness[i] < fitness[i])
             {
+                if (unique_pop && !admit_child(i, children[i]))
+                    continue;  // its sequence is already in the population: the parent stays
                 // parent vectors x_i which were worse than the trial vectors u_i are preserved
                 if (arc_size > 1)
                 {
@@ -369,6 +445,7 @@ Fitness DMLSHADE::run()
             if (p_num <= 1)
                 p_num = 2;
         }
+
     }
 
     Fitness result = bsf_fitness - optimum;
@@ -378,6 +455,9 @@ Fitness DMLSHADE::run()
     elite.clear();
     elite_sequences.clear();
     is_new.clear();
+    pop_seq.clear();
+    pop_hash.clear();
+    pop_seq_count.clear();
     for (Individual individual : pop) free(individual);
     for (Individual individual : removed_individuals) free(individual);
     for (Individual individual : children) free(individual);
@@ -441,11 +521,12 @@ void DMLSHADE::updateElite(const vector<Individual> &pop, vector<Fitness> &fitne
         // a full elite only accepts solutions at least as good as its worst one: skip the others before decoding
         if (elite_full && fitness[sorted_indexes[i]] > worst_in_elite) continue;
         Individual ind = pop[sorted_indexes[i]];
-        vector<double> keys(ind, ind + problem_size);
-        uint64_t seq_hash = sequenceHash(keys);
+        // with a unique population the hash of the sequence is already known (no decoding)
+        uint64_t seq_hash = pop_hash.empty() ? sequenceHash(vector<double>(ind, ind + problem_size))
+                                             : pop_hash[sorted_indexes[i]];
         // same sequence already in the elite (with other keys): it would be a disguised duplicate
         if (!elite_sequences.insert(seq_hash).second) continue;
-        elite.push_back({ std::move(keys), fitness[sorted_indexes[i]], seq_hash });
+        elite.push_back({ vector<double>(ind, ind + problem_size), fitness[sorted_indexes[i]], seq_hash });
     }
     std::sort(elite.begin(), elite.end(), [](const tuple<vector<double>, double, uint64_t> &el1, const tuple<vector<double>, double, uint64_t> &el2) {
       return get<1>(el1) < get<1>(el2);
@@ -509,6 +590,11 @@ void DMLSHADE::reducePopulationWithSort(vector<Individual> &pop, vector<Fitness>
     removed_individuals.push_back(pop[worst_ind]);
     pop.erase(pop.begin() + worst_ind);
     is_new.erase(is_new.begin() + worst_ind);  // keeps is_new aligned with pop
+    if (!pop_hash.empty()) {  // unique population: the sequence leaves with the individual
+      popSeqRemove(worst_ind);
+      pop_seq.erase(pop_seq.begin() + worst_ind);
+      pop_hash.erase(pop_hash.begin() + worst_ind);
+    }
     fitness.erase(fitness.begin() + worst_ind);
     pop_size--;
   }
@@ -527,10 +613,7 @@ uint64_t DMLSHADE::sequenceHash(const vector<double> &keys) const
 {
     uint64_t h = 1469598103934665603ULL;  // FNV-1a, 64 bits
     if (g_flowshop_engine != nullptr) {
-        for (int job : g_flowshop_engine->bucket_sort_decode(keys, 0, problem_size)) {
-            h ^= (uint64_t)job;
-            h *= 1099511628211ULL;
-        }
+        return hashSequence(g_flowshop_engine->bucket_sort_decode(keys, 0, problem_size));
     } else {
         for (double x : keys) {
             uint64_t bits;
@@ -540,4 +623,41 @@ uint64_t DMLSHADE::sequenceHash(const vector<double> &keys) const
         }
     }
     return h;
+}
+
+// FNV-1a (64 bits) of a sequence of jobs: the hash used by the elite and by the unique population
+uint64_t DMLSHADE::hashSequence(const vector<int> &seq)
+{
+    uint64_t h = 1469598103934665603ULL;
+    for (int job : seq) {
+        h ^= (uint64_t)job;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+// sequence of a child, starting from its parent's sequence: insertion sort, cheap when the child changed the
+// order of few jobs. Falls back to bucket_sort_decode when the order changed a lot or there are ties in the keys,
+// so the result is always the sequence that the objective function evaluates
+vector<int> DMLSHADE::decodeChild(const double *child, const vector<int> &parent_seq) const
+{
+    vector<int> out(parent_seq);
+    long moves = 0, budget = 8L * problem_size;
+    bool ok = true;
+    for (int i = 1; i < problem_size && ok; i++) {
+        int x = out[i];
+        double kx = child[x];
+        int j = i - 1;
+        while (j >= 0 && child[out[j]] > kx) {
+            out[j + 1] = out[j];
+            j--;
+            if (++moves > budget) { ok = false; break; }
+        }
+        if (ok) out[j + 1] = x;
+    }
+    if (ok)
+        for (int i = 1; i < problem_size; i++)
+            if (child[out[i - 1]] == child[out[i]]) { ok = false; break; }  // tie: the order is not unique
+    if (ok) return out;
+    return g_flowshop_engine->bucket_sort_decode(vector<double>(child, child + problem_size), 0, problem_size);
 }
