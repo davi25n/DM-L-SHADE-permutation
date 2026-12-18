@@ -249,7 +249,7 @@ namespace FlowShop {
                 if (tard > 0) total_tardiness += tard;
             }
             return total_tardiness;
-        } else if (objective == "LMAX") {
+        } else if (objective == "TMAX") {
             double total_flowtime = 0.0;
             for (int j = 0; j < n; ++j) {
                 total_flowtime = std::max(total_flowtime, finish_times[m - 1][j] -static_cast<double>(due_dates[j]));

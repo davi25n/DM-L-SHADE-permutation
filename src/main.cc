@@ -46,12 +46,12 @@ double g_arc_rate;
 int g_memory_size;
 double g_p_best_rate;
 FlowShop::FlowShopEngine *g_flowshop_engine = nullptr;
-// flowshop objective currently being optimized: Makespan, Tardiness, LMAX or Completion
+// flowshop objective currently being optimized: Makespan, Tardiness, TMAX or Completion
 string g_objective;
 unsigned long long g_objective_calls = 0;
 
 // objectives run by "--i <instance>", in this order (also the column order of the results line)
-static const vector<string> ALL_OBJECTIVES = {"Makespan", "Tardiness", "LMAX", "Completion"};
+static const vector<string> ALL_OBJECTIVES = {"Makespan", "Tardiness", "TMAX", "Completion"};
 static const string RESULTS_DIR = "resultados";
 // single results file shared by all executions; must already exist with its header line
 static const string RESULTS_FILE = "results.csv";
@@ -112,12 +112,12 @@ int main(int argc, char **argv) {
       // --i <instance>              -> runs the four objectives, appends one line to resultados/results.csv
       // --i <objective> <instance>  -> runs one objective, appends one line to resultados/results_<objective>.csv
       if (i + 1 >= argc) {
-        cerr << "Usage: " << argv[0] << " --i [Makespan|Tardiness|LMAX|Completion] <instance_file>" << endl;
+        cerr << "Usage: " << argv[0] << " --i [Makespan|Tardiness|TMAX|Completion] <instance_file>" << endl;
         return 1;
       }
       if (is_objective(argv[i + 1])) {
         if (i + 2 >= argc) {
-          cerr << "Usage: " << argv[0] << " --i [Makespan|Tardiness|LMAX|Completion] <instance_file>" << endl;
+          cerr << "Usage: " << argv[0] << " --i [Makespan|Tardiness|TMAX|Completion] <instance_file>" << endl;
           return 1;
         }
         objectives = {argv[i + 1]};
@@ -160,12 +160,12 @@ int main(int argc, char **argv) {
       return 1;
     }
 
-    // Tardiness and LMAX need due dates; instances without a 'Duedate' section (e.g. VFR) only allow
+    // Tardiness and TMAX need due dates; instances without a 'Duedate' section (e.g. VFR) only allow
     // Makespan and Completion. In the four-objective mode they are skipped (empty columns in results.csv);
     // asking for one of them alone is an error, checked before the runs so no time is spent for nothing.
     if (instance.due_dates.empty() && objectives.size() == 1) {
       for (const string &objective : objectives) {
-        if (objective == "Tardiness" || objective == "LMAX") {
+        if (objective == "Tardiness" || objective == "TMAX") {
           cerr << "Error: instance '" << instance_name << "' has no due dates; objective " << objective
                << " needs them (use Makespan or Completion)." << endl;
           delete g_flowshop_engine;
@@ -248,10 +248,10 @@ int main(int argc, char **argv) {
                         + (single_objective_file ? "" : "," + results_seed);
 
     for (const string &objective : objectives) {
-      // four-objective mode on an instance without due dates: Tardiness and LMAX are not run,
+      // four-objective mode on an instance without due dates: Tardiness and TMAX are not run,
       // their mean,best,calls columns stay empty so the line still matches the results.csv header
       if (instance.due_dates.empty() && !instance_path.empty()
-          && (objective == "Tardiness" || objective == "LMAX")) {
+          && (objective == "Tardiness" || objective == "TMAX")) {
         results_line += ",,,";
         cout << label << " " << objective << ": ignorado (instancia sem due dates)" << endl;
         continue;
