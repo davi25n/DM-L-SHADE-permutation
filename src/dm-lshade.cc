@@ -222,8 +222,11 @@ Fitness DMLSHADE::run()
                     }
                     // the pattern is a new point (a cluster center, never evaluated): evaluate it so
                     // fitness[idx] matches pop[idx]; if the time limit is reached, stop the insertions
-                    if (!evaluateIndividualPermutational(pop[idx], fitness[idx]))
-                        break;  // time is up: the run ends after this generation
+                    if (!evaluateIndividualPermutational(pop[idx], fitness[idx])) {
+                        // time is up: not evaluated, infinite fitness (like the children); the run ends after this generation
+                        fitness[idx] = std::numeric_limits<Fitness>::infinity();
+                        break;
+                    }
                     nfes++;
                     is_new[idx] = 1;  // the injected pattern is a new solution
                     if (fitness[idx] < bsf_fitness) {

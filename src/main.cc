@@ -94,11 +94,11 @@ int main(int argc, char **argv) {
       if (func_num >= 1 && func_num <= 31) {
         function_start = func_num;
         function_end = func_num;
+        i += 1;  // skips the function number
       } else {
         cerr << "Invalid function number. Please use a value between 1 and 31." << endl;
         return 1;
       }
-      break;
     }
     else if (strcmp(argv[i], "--i") == 0) {
       // --i <instance>              -> runs the four objectives, appends one line to resultados/results.csv
@@ -123,7 +123,10 @@ int main(int argc, char **argv) {
       instance_path = "src/instancias/" + instance_name;
       function_start = 1;
       function_end = 1;
-      break;
+    }
+    else {
+      cerr << "Error: unknown argument '" << argv[i] << "'." << endl;
+      return 1;
     }
   }
   if (instance_path.empty() && function_start != function_end) {
