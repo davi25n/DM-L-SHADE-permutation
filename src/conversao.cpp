@@ -20,7 +20,8 @@ namespace FlowShop {
             // Lê N e M
             while (std::getline(file, line) && line.empty());
             std::stringstream ss(line);
-            ss >> inst.n_jobs >> inst.n_machines;
+            if (!(ss >> inst.n_jobs >> inst.n_machines) || inst.n_jobs <= 0 || inst.n_machines <= 0)
+                throw std::runtime_error("primeira linha deve ter N e M positivos");
 
             inst.proc_times.assign(inst.n_jobs, std::vector<int>(inst.n_machines, 0));
 
@@ -39,7 +40,13 @@ namespace FlowShop {
             // Lê tempos de processamento
             for (int j = 0; j < inst.n_jobs; ++j) {
                 if (linha_pendente) linha_pendente = false;
-                else while (std::getline(file, line) && line.empty());
+                else {
+                    bool lida;
+                    while ((lida = static_cast<bool>(std::getline(file, line))) && line.empty());
+                    if (!lida)
+                        throw std::runtime_error("arquivo termina no job " + std::to_string(j)
+                                                 + " de " + std::to_string(inst.n_jobs));
+                }
                 std::stringstream line_ss(line);
                 int maq, tempo;
                 while (line_ss >> maq >> tempo) {
@@ -67,18 +74,20 @@ namespace FlowShop {
             inst.due_dates.reserve(inst.n_jobs);
             for (int j = 0; j < inst.n_jobs; ++j) {
                 int dd;
-                file >> dd;
+                if (!(file >> dd))
+                    throw std::runtime_error("secao Duedate tem " + std::to_string(j)
+                                             + " valores, esperados " + std::to_string(inst.n_jobs));
                 inst.due_dates.push_back(dd);
             }
 
             return inst;
+        } catch (const std::exception &erro) {
+            // arquivo com defeito: mensagem de erro e o programa termina na hora (nunca roda com dados errados)
+            std::cerr << "[ERRO PARSER] " << caminho_arquivo << ": " << erro.what() << std::endl;
+            std::exit(1);
         } catch (...) {
-            std::cerr << "[ERRO PARSER] Exceção ao ler " << caminho_arquivo << ". Gerando simulados.\n";
-            inst.n_jobs = 50;
-            inst.n_machines = 2;
-            inst.proc_times.assign(50, std::vector<int>(2, 50));
-            inst.due_dates.assign(50, 200);
-            return inst;
+            std::cerr << "[ERRO PARSER] " << caminho_arquivo << ": erro desconhecido" << std::endl;
+            std::exit(1);
         }
     }
 
