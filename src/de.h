@@ -225,9 +225,6 @@ public:
     auto it = pop_seq_count.find(h);
     return it != pop_seq_count.end() && it->second > 0;
   }
-  // individuals taken out of pop by reducePopulationWithSort; `elite` may still point to them,
-  // so they are only freed at the end of run()
-  vector<Individual> removed_individuals;
 };
 
 #endif

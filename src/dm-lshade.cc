@@ -538,10 +538,8 @@ Fitness DMLSHADE::run()
     pop_hash.clear();
     pop_seq_count.clear();
     for (Individual individual : pop) free(individual);
-    for (Individual individual : removed_individuals) free(individual);
     for (Individual individual : children) free(individual);
     for (Individual individual : archive) free(individual);
-    removed_individuals.clear();
     free(bsf_solution);
     free(pop_sf);
     free(pop_cr);
@@ -665,8 +663,7 @@ void DMLSHADE::reducePopulationWithSort(vector<Individual> &pop, vector<Fitness>
       if (fitness[j] > fitness[worst_ind]) worst_ind = j;
     }
 
-    // kept (not freed) because `elite` may still point to it; freed at the end of run()
-    removed_individuals.push_back(pop[worst_ind]);
+    free(pop[worst_ind]);  // the elite keeps copies of the keys: nothing points to it anymore
     pop.erase(pop.begin() + worst_ind);
     is_new.erase(is_new.begin() + worst_ind);  // keeps is_new aligned with pop
     if (!pop_hash.empty()) {  // unique population: the sequence leaves with the individual

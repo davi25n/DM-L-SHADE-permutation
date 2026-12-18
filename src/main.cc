@@ -7,9 +7,7 @@
   Version: 1.1  Date: 9/Jun/2014
   Written by Ryoji Tanabe (rt.ryoji.tanabe [at] gmail.com)
 */
-#include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <vector>
 #include "de.h"
 #include "style.hh"
@@ -18,10 +16,8 @@
 #include <stdexcept>
 #include <chrono>
 #include <random>
-#include <sstream>
 #include <cerrno>
 #include <unistd.h>
-#include <fcntl.h>     // open, O_WRONLY, O_APPEND
 #include <sys/stat.h>  // mkdir
 
 double *OShift,*M,*y,*z,*x_bound;
@@ -50,15 +46,11 @@ FlowShop::FlowShopEngine *g_flowshop_engine = nullptr;
 string g_objective;
 unsigned long long g_objective_calls = 0;
 
-// objectives run by "--i <instance>", in this order (also the column order of the results line)
-static const vector<string> ALL_OBJECTIVES = {"Makespan", "Tardiness", "TMAX", "Completion"};
 static const string RESULTS_DIR = "resultados";
 // single results file shared by all executions; must already exist with its header line
 static const string RESULTS_FILE = "results.csv";
 
 void cleanup_binary_func();
-
-static bool is_objective(const string &name);
 
 int main(int argc, char **argv) {
   string instance_path;
@@ -175,11 +167,7 @@ int main(int argc, char **argv) {
     }
 
     // Both checks run before the runs, so a job does not spend its whole time limit and then fail to save.
-    // VFR instances (VFR<n>_<m>_<k>_Gap) have no seed in the name: full name, empty seed column
-    if (base_name(instance_name).compare(0, 3, "VFR") == 0) {
-      results_name = base_name(instance_name);
-      results_seed = "";
-    } else if (!split_instance_name(base_name(instance_name), results_name, results_seed)) {
+    if (!split_instance_name(base_name(instance_name), results_name, results_seed)) {
       cerr << "Error: instance name '" << instance_name
            << "' does not follow <name>_<seed>... (e.g. Ta001_2.txt, I_3_10_4_1.txt)." << endl;
       delete g_flowshop_engine;
@@ -200,22 +188,15 @@ int main(int argc, char **argv) {
       results_path = parts_dir + "/" + base_name(instance_name)
                    + (single_objective_file ? "_" + objectives[0] : "") + ".csv";
     } else if (objectives.size() == 1) {
-      // one objective (--i <objective> <instance>): one line appended to resultados/results_<objective>.csv.
-      // If the file does not exist it is created with its header line; O_EXCL makes only one of
-      // several jobs started at the same time create it (the others get EEXIST and just append).
+      // one objective (--i <objective> <instance>): one line appended to resultados/results_<objective>.csv,
+      // created with its header line if it does not exist yet
       results_path = RESULTS_DIR + "/results_" + objectives[0] + ".csv";
       single_objective_file = true;
       mkdir(RESULTS_DIR.c_str(), 0755);
-      int fd = open(results_path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
-      if (fd >= 0) {
-        const string header = "arquivo,n_jobs,n_machines,media,melhor,chamadas\n";
-        bool ok = write(fd, header.data(), header.size()) == (ssize_t)header.size();
-        if (close(fd) != 0) ok = false;
-        if (!ok) {
-          cerr << "Error: could not write the header of '" << results_path << "': " << strerror(errno) << endl;
-          delete g_flowshop_engine;
-          return 1;
-        }
+      if (!create_with_header(results_path, "arquivo,n_jobs,n_machines,media,melhor,chamadas\n")) {
+        cerr << "Error: could not write the header of '" << results_path << "': " << strerror(errno) << endl;
+        delete g_flowshop_engine;
+        return 1;
       }
       if (access(results_path.c_str(), W_OK) != 0) {
         cerr << "Error: '" << results_path << "' is not writable." << endl;
@@ -290,10 +271,7 @@ int main(int argc, char **argv) {
 
     // --partes: the line is the whole content of its own file (overwritten on a rerun)
     if (separate_file && !results_path.empty()) {
-      std::ofstream results_file(results_path);
-      results_file << results_line << "\n";
-      results_file.close();
-      if (!results_file) {
+      if (!write_line_file(results_path, results_line + "\n")) {
         cerr << "Error: could not write '" << results_path << "'." << endl;
         cerr << "Linha nao gravada: " << results_line << endl;
         delete g_flowshop_engine;
@@ -318,10 +296,4 @@ int main(int argc, char **argv) {
   delete g_flowshop_engine;
   cleanup_binary_func();
   return 0;
-}
-
-static bool is_objective(const string &name) {
-  for (const string &objective : ALL_OBJECTIVES)
-    if (objective == name) return true;
-  return false;
 }
